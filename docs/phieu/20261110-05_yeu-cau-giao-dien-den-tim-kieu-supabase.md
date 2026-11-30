@@ -4,7 +4,7 @@
 - **Từ**: phiên 47 của repo `tsudev` (tsudev.com) - **Đến**: phiên kế tiếp của repo `app-la-ban`
 - **Thời điểm**: 10/11/2026
 - **Trạng thái**: ĐÓNG (10-11/11/2026)
-- **Tham chiếu**: tsudev.com đã làm trước - nhánh `feat/giao-dien-tim-den-supabase` của `tsudev-org/tsudev`
+- **Tham chiếu**: tsudev.com đã làm trước - nhánh `feat/giao-dien-tim-den-supabase` của `tsumind-org/tsumind`
   (`tokens/extensions.tsudev-web.json`, `packages/ui/src/components/ThemeToggle.tsx`, `SiteFooter.tsx`,
   `apps/frontend-main/styles/globals.css`, `apps/frontend-main/pages/_document.tsx`). Đọc các tệp đó trước khi
   tự dựng - chép HÀNH VI, đừng chép mã React nếu site của bạn không dùng React.
