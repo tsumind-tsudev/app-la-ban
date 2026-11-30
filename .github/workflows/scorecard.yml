@@ -7,7 +7,7 @@ name: OpenSSF Scorecard
 #
 # Chỉ tải SARIF lên bằng codeql-action/upload-sarif (category `scorecard`), KHÔNG
 # chạy phân tích CodeQL ở đây.
-# Chép từ mẫu tsudev-org/.github (phiếu 20261120-TR1, phase TR1-b).
+# Chép từ mẫu tsumind-org/.github (phiếu 20261120-TR1, phase TR1-b).
 
 on:
   push:
