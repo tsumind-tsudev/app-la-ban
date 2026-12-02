@@ -6,9 +6,11 @@ import type { Miniflare } from 'miniflare';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sha256B64url } from '../src/attest/khoa';
 import { b64urlTuByte, b64urlTuChuoi, chuoiDangKy } from '../src/thuan/ma-hoa';
+import { giaiMaTokenQl, kidKhoaQl } from '../src/thuan/quyen-loi';
 import { taoMf } from './tich-hop/mf';
 import { googleGia, taoKhoaPhien, taoServiceAccount, taoThietBiGia, tieuDeKy, tokenGia, type ThietBiGia } from './tich-hop/thiet-bi-gia';
 
+const KHOA_QL = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
 let mf: Miniflare;
 let db: D1Database;
 const goc = 'https://compass-api.tsudev.com';
@@ -162,7 +164,7 @@ beforeAll(async () => {
       PI_GOI: `${GOI},${GOI_PRO}`,
       PI_CHUNG_CHI: '',
       PI_GOI_PRO: GOI_PRO,
-      KHOA_QUYEN_LOI: btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))),
+      KHOA_QUYEN_LOI: KHOA_QL,
       QL_YEU_CAU_PLAY: '1',
       QL_THIET_BI_TOI_DA: '2',
       RTDN_AUD: AUD,
@@ -189,7 +191,7 @@ describe('/v1/mua/xac-minh + /v1/status', () => {
     const dong = await db.prepare('SELECT * FROM quyen_loi WHERE source = ? ORDER BY created_at DESC LIMIT 1').bind('play_sub').first<Record<string, unknown>>();
     expect(JSON.stringify(dong)).not.toContain(token);
     expect(dong?.token_hash).toMatch(/^[0-9a-f]{64}$/);
-    expect(String(dong?.token_enc)).toMatch(/^v1\./);
+    expect(String(dong?.token_enc)).toMatch(/^v2\.[A-Za-z0-9_-]{8}\./);
     expect(await cho(async () => daAck.includes(token))).toBe(true);
     expect(await cho(async () => (await db.prepare('SELECT acknowledged AS a FROM quyen_loi WHERE id = ?').bind(dong?.id).first<{ a: number }>())?.a === 1)).toBe(true);
     // Gọi lại (khôi phục trên cùng máy) không tạo dòng mới.
@@ -330,3 +332,58 @@ describe('app Pro (Q56)', () => {
     expect((await trangThai(mienPhi)).quyenLoi.pro).toBe(false);
   });
 });
+
+describe('XK2 xoay KHOA_QUYEN_LOI (cron mã hoá lại)', () => {
+  it('khoá mới + khoá cũ -> mã hoá lại mọi bản mã cũ (v1 + v2 khoá cũ), giữ token; dòng hỏng chỉ đếm; khoá cũ bỏ được', async () => {
+    const t = await dangKy();
+    const token = tokenMoi();
+    play.set(token, { loai: 'sub', trangThai: 'SUBSCRIPTION_STATE_ACTIVE', het: sauMotNam(), sanPham: 'tsudev_pro' });
+    expect((await xacMinh(t, 'tsudev_pro', token)).status).toBe(200);
+    const id = (await db.prepare("SELECT id FROM quyen_loi WHERE source = 'play_sub' ORDER BY created_at DESC LIMIT 1").first<{ id: string }>())?.id;
+    // Dòng định dạng v1 (trước XK2) bằng khoá cũ + một dòng bản mã hỏng.
+    const v1 = await maHoaV1(KHOA_QL, 'token-v1-cu');
+    const chen = (idMoi: string, enc: string) =>
+      db
+        .prepare(
+          `INSERT INTO quyen_loi (id, source, package_name, product_id, state, expires_at, token_hash, token_enc, created_at, updated_at)
+           VALUES (?, 'play_sub', ?, 'tsudev_pro', 'expired', 0, ?, ?, 0, 0)`,
+        )
+        .bind(idMoi, GOI, idMoi.padEnd(64, '0'), enc)
+        .run();
+    await chen('xk2-v1', v1);
+    await chen('xk2-hong', 'v2.AAAAAAAA.AAAAAAAAAAAAAAAA.AAAA');
+    const moi = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
+    const tienTo = `v2.${await kidKhoaQl(moi)}.`;
+
+    // Chưa đặt khoá cũ: không giải được bản mã cũ -> không đụng tới, conLai > 0.
+    const thieu = await goi('/thu/ma-hoa-lai-quyen-loi', { body: JSON.stringify({ khoa: moi }) });
+    expect(thieu.du).toMatchObject({ daMaHoaLai: 0, coKhoaCu: false });
+    expect(Number(thieu.du.conLai)).toBeGreaterThanOrEqual(3);
+
+    const kq = await goi('/thu/ma-hoa-lai-quyen-loi', { body: JSON.stringify({ khoa: moi, cu: KHOA_QL }) });
+    expect(kq.status).toBe(200);
+    expect(kq.du).toMatchObject({ khongGiaiMa: 1, conLai: 1, coKhoaCu: true });
+    expect(Number(kq.du.daMaHoaLai)).toBeGreaterThanOrEqual(2);
+    const encMoi = (ma: string | undefined) => db.prepare('SELECT token_enc AS e FROM quyen_loi WHERE id = ?').bind(ma).first<{ e: string }>();
+    const e1 = (await encMoi(id))?.e ?? '';
+    const e2 = (await encMoi('xk2-v1'))?.e ?? '';
+    expect(e1.startsWith(tienTo) && e2.startsWith(tienTo)).toBe(true);
+    // Chỉ khoá mới (đã gỡ khoá cũ) vẫn giải được, token giữ nguyên.
+    expect(await giaiMaTokenQl(moi, e1)).toBe(token);
+    expect(await giaiMaTokenQl(moi, e2)).toBe('token-v1-cu');
+    expect(await giaiMaTokenQl(KHOA_QL, e1)).toBeNull();
+    expect((await encMoi('xk2-hong'))?.e).toBe('v2.AAAAAAAA.AAAAAAAAAAAAAAAA.AAAA');
+    // Lượt sau: không còn gì để mã hoá lại.
+    expect((await goi('/thu/ma-hoa-lai-quyen-loi', { body: JSON.stringify({ khoa: moi, cu: KHOA_QL }) })).du).toMatchObject({ daMaHoaLai: 0, conLai: 1 });
+    await db.prepare("DELETE FROM quyen_loi WHERE id IN ('xk2-v1', 'xk2-hong')").run();
+    // Trả mọi dòng về khoá binding để không ảnh hưởng test khác chạy sau.
+    expect((await goi('/thu/ma-hoa-lai-quyen-loi', { body: JSON.stringify({ khoa: KHOA_QL, cu: moi }) })).du).toMatchObject({ conLai: 0 });
+  });
+});
+
+async function maHoaV1(khoaB64: string, tk: string): Promise<string> {
+  const k = await crypto.subtle.importKey('raw', Uint8Array.from(atob(khoaB64), (c) => c.charCodeAt(0)), 'AES-GCM', false, ['encrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ma = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: new TextEncoder().encode('la-ban/quyen-loi/v1') }, k, new TextEncoder().encode(tk));
+  return `v1.${b64urlTuByte(iv)}.${b64urlTuByte(ma)}`;
+}

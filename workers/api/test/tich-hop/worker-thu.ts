@@ -14,7 +14,7 @@ import { laNonceHopLe } from '../../src/thuan/nonce';
 import { goiNonce } from '../../src/mw/dich-vu';
 import { xuatNhatKy } from '../../src/van-hanh/nhat-ky';
 import { saoLuuD1 } from '../../src/van-hanh/sao-luu';
-import { quetQuyenLoi } from '../../src/mua';
+import { maHoaLaiQuyenLoi, quetQuyenLoi } from '../../src/mua';
 
 export { PhongSoc } from '../../src/index';
 
@@ -47,6 +47,13 @@ boTuyen.dangKy(
   },
 );
 app.post('/thu/nhat-ky', async (c) => c.json(await xuatNhatKy(c.env, Number(c.req.query('bayGio')))));
+// XK2: thử xoay khoá - body {khoa, cu} ghi đè KHOA_QUYEN_LOI / KHOA_QUYEN_LOI_CU cho lượt này (binding cố định lúc tạo mf).
+app.post('/thu/ma-hoa-lai-quyen-loi', async (c) => {
+  const b = await c.req.json<{ khoa?: string; cu?: string }>();
+  const env = { ...c.env };
+  delete env.KHOA_QUYEN_LOI_CU;
+  return c.json(await maHoaLaiQuyenLoi({ ...env, ...(b.khoa ? { KHOA_QUYEN_LOI: b.khoa } : {}), ...(b.cu ? { KHOA_QUYEN_LOI_CU: b.cu } : {}) }));
+});
 app.post('/thu/quet-quyen-loi', async (c) => c.json(await quetQuyenLoi(c.env, Number(c.req.query('bayGio')) || Date.now())));
 app.post('/thu/sao-luu', async (c) => c.json(await saoLuuD1(c.env, Number(c.req.query('bayGio')))));
 app.get('/thu/r2', async (c) => {

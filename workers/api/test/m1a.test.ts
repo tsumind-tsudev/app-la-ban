@@ -7,10 +7,12 @@ import {
   docMuaMotLan,
   docRtdn,
   giaiMaTokenQl,
+  kidKhoaQl,
   kidJwt,
   kiemJwtGoogle,
   LoiJwtGoogle,
   maHoaToken,
+  thuocKhoaHienTai,
   tongHopQuyenLoi,
   trangThaiGhiDe,
   goiBanTrongApp,
@@ -173,24 +175,56 @@ describe('kiemJwtGoogle', () => {
   });
 });
 
+const khoaNgauNhien = (): string => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
+
+/** Bản mã định dạng cũ `v1.<iv>.<ma>` (trước XK2) - dựng lại để kiểm tương thích ngược. */
+async function maHoaV1(khoaB64: string, token: string): Promise<string> {
+  const k = await crypto.subtle.importKey('raw', Uint8Array.from(atob(khoaB64), (c) => c.charCodeAt(0)), 'AES-GCM', false, ['encrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const aad = new TextEncoder().encode('la-ban/quyen-loi/v1');
+  const ma = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad }, k, new TextEncoder().encode(token));
+  return `v1.${b64urlTuByte(iv)}.${b64urlTuByte(ma)}`;
+}
+
 describe('maHoaToken / giaiMaTokenQl', () => {
-  const khoa = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
-  it('khứ hồi; bản mã không chứa token, mỗi lần một IV', async () => {
+  const khoa = khoaNgauNhien();
+  it('khứ hồi; bản mã v2 mang kid, không chứa token, mỗi lần một IV', async () => {
     const a = await maHoaToken(khoa, TOKEN);
     const b = await maHoaToken(khoa, TOKEN);
     expect(a).not.toBe(b);
     expect(a).not.toContain(TOKEN);
-    expect(a.startsWith('v1.')).toBe(true);
+    const kid = await kidKhoaQl(khoa);
+    expect(kid).toMatch(/^[A-Za-z0-9_-]{8}$/);
+    expect(a.startsWith(`v2.${kid}.`)).toBe(true);
     expect(await giaiMaTokenQl(khoa, a)).toBe(TOKEN);
+    expect(await thuocKhoaHienTai(khoa, a)).toBe(true);
   });
-  it('sai khoá / sửa bản mã / sai định dạng -> null; khoá sai độ dài -> ném', async () => {
+  it('sai khoá / sửa bản mã / sửa kid / sai định dạng -> null; khoá sai độ dài -> ném', async () => {
     const a = await maHoaToken(khoa, TOKEN);
-    const khac = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
+    const khac = khoaNgauNhien();
     expect(await giaiMaTokenQl(khac, a)).toBeNull();
-    const [v, iv, ma] = a.split('.') as [string, string, string];
-    expect(await giaiMaTokenQl(khoa, `${v}.${iv}.${ma.slice(0, -2)}AA`)).toBeNull();
+    const [v, kid, iv, ma] = a.split('.') as [string, string, string, string];
+    expect(await giaiMaTokenQl(khoa, `${v}.${kid}.${iv}.${ma.slice(0, -2)}AA`)).toBeNull();
+    expect(await giaiMaTokenQl(khoa, `${v}.${await kidKhoaQl(khac)}.${iv}.${ma}`)).toBeNull();
     expect(await giaiMaTokenQl(khoa, 'v2.x.y')).toBeNull();
+    expect(await giaiMaTokenQl(khoa, 'v3.a.b.c')).toBeNull();
+    expect(await giaiMaTokenQl([], a)).toBeNull();
     await expect(maHoaToken(btoa('ngan'), TOKEN)).rejects.toThrow('khoa-quyen-loi-sai-do-dai');
+  });
+  it('XK2 xoay khoá: [mới, cũ] giải được v1 + v2 của khoá cũ; chỉ khoá mới thì không; khoá hỏng trong danh sách bị bỏ qua', async () => {
+    const cu = khoaNgauNhien();
+    const moi = khoaNgauNhien();
+    const v1 = await maHoaV1(cu, TOKEN);
+    const v2Cu = await maHoaToken(cu, TOKEN);
+    expect(await giaiMaTokenQl(cu, v1)).toBe(TOKEN);
+    expect(await giaiMaTokenQl([moi, cu], v1)).toBe(TOKEN);
+    expect(await giaiMaTokenQl([moi, cu], v2Cu)).toBe(TOKEN);
+    expect(await giaiMaTokenQl([btoa('hong'), cu], v2Cu)).toBe(TOKEN);
+    expect(await giaiMaTokenQl(moi, v1)).toBeNull();
+    expect(await giaiMaTokenQl(moi, v2Cu)).toBeNull();
+    expect(await thuocKhoaHienTai(moi, v2Cu)).toBe(false);
+    expect(await thuocKhoaHienTai(moi, v1)).toBe(false);
+    expect(await kidKhoaQl(moi)).not.toBe(await kidKhoaQl(cu));
   });
 });
 

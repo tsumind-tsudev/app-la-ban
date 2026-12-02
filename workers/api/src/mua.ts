@@ -25,6 +25,7 @@ import {
   giaiMaTokenQl,
   goiBanTrongApp,
   kidJwt,
+  kidKhoaQl,
   kiemJwtGoogle,
   LoiJwtGoogle,
   maHoaToken,
@@ -50,6 +51,11 @@ function canDb(env: Env): D1Database {
 function canKhoa(env: Env): string {
   if (!env.KHOA_QUYEN_LOI) throw new LoiApi(503, 'chua-cau-hinh', { thieu: 'KHOA_QUYEN_LOI' });
   return env.KHOA_QUYEN_LOI;
+}
+
+/** [khoá hiện tại, khoá cũ...] - khoá cũ (KHOA_QUYEN_LOI_CU) chỉ để giải mã khi đang xoay (XK2). */
+function dsKhoaGiaiMa(env: Env): string[] {
+  return [canKhoa(env), ...tachDs(env.KHOA_QUYEN_LOI_CU)];
 }
 
 function thietBiToiDa(env: Env): number {
@@ -367,7 +373,7 @@ export async function quetQuyenLoi(env: Env, bayGio = Date.now()): Promise<Recor
     .bind(bayGio + NGAY_MS)
     .all<{ id: string; package_name: string; product_id: string; token_enc: string }>();
   for (const d of results) {
-    const token = await giaiMaTokenQl(env.KHOA_QUYEN_LOI, d.token_enc);
+    const token = await giaiMaTokenQl(dsKhoaGiaiMa(env), d.token_enc);
     if (!token) {
       kq.loi.push(`giai-ma:${d.id}`);
       continue;
@@ -386,4 +392,38 @@ export async function quetQuyenLoi(env: Env, bayGio = Date.now()): Promise<Recor
     }
   }
   return kq;
+}
+
+/**
+ * XK2 - cron hằng ngày: mã hoá lại bản mã purchase token chưa thuộc khoá hiện tại (v1 hoặc v2 của khoá cũ), tối đa `toiDa`
+ * dòng / lượt. `conLai` = số dòng còn chưa thuộc khoá hiện tại sau lượt này (0 -> gỡ được KHOA_QUYEN_LOI_CU). Dòng không giải
+ * mã được bằng khoá nào chỉ đếm `khongGiaiMa`, không xoá (cần người xem).
+ */
+export async function maHoaLaiQuyenLoi(env: Env, toiDa = 200): Promise<Record<string, unknown>> {
+  const db = env.DB;
+  if (!db || !env.KHOA_QUYEN_LOI) return { boQua: 'chua-cau-hinh' };
+  const khoa = env.KHOA_QUYEN_LOI;
+  const tienTo = `v2.${await kidKhoaQl(khoa)}.`;
+  const dsKhoa = dsKhoaGiaiMa(env);
+  const { results } = await db
+    .prepare('SELECT id, token_enc FROM quyen_loi WHERE token_enc IS NOT NULL AND substr(token_enc, 1, ?) <> ? LIMIT ?')
+    .bind(tienTo.length, tienTo, toiDa)
+    .all<{ id: string; token_enc: string }>();
+  let daMaHoaLai = 0;
+  let khongGiaiMa = 0;
+  for (const d of results) {
+    const token = await giaiMaTokenQl(dsKhoa, d.token_enc);
+    if (token === null) {
+      khongGiaiMa++;
+      continue;
+    }
+    const moi = await maHoaToken(khoa, token);
+    const r = await db.prepare('UPDATE quyen_loi SET token_enc = ? WHERE id = ? AND token_enc = ?').bind(moi, d.id, d.token_enc).run();
+    if (r.meta.changes) daMaHoaLai++;
+  }
+  const dem = await db
+    .prepare('SELECT count(*) AS n FROM quyen_loi WHERE token_enc IS NOT NULL AND substr(token_enc, 1, ?) <> ?')
+    .bind(tienTo.length, tienTo)
+    .first<{ n: number }>();
+  return { daMaHoaLai, khongGiaiMa, conLai: dem?.n ?? 0, coKhoaCu: tachDs(env.KHOA_QUYEN_LOI_CU).length > 0 };
 }
