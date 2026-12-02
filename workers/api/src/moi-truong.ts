@@ -60,6 +60,9 @@ export type Env = {
   AE_BANG?: string;
   /** M1a (Q55): khoá AES-GCM 256 (base64 32 byte, `wrangler secret`) mã hoá purchase token. Thiếu -> /v1/mua/* 503. */
   KHOA_QUYEN_LOI?: string;
+  /** XK2: khoá quyền lợi CŨ chỉ để giải mã trong thời gian xoay (base64 32 byte, nhiều khoá cách nhau dấu phẩy). Cron mã hoá
+   * lại mọi bản mã sang KHOA_QUYEN_LOI; log `quyen-loi-ma-hoa-lai` báo `conLai: 0` thì gỡ secret này. */
+  KHOA_QUYEN_LOI_CU?: string;
   /** IAP-04: số cài đặt hoạt động tối đa / token (mặc định 5). */
   QL_THIET_BI_TOI_DA?: string;
   /** IAP-05: '1' = chỉ cấp quyền lợi cho bản do Play cài (appRecognitionVerdict PLAY_RECOGNIZED). Staging '0'. */

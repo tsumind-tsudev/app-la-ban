@@ -278,10 +278,14 @@ export function kidJwt(token: string): string | null {
 }
 
 // --- Mã hoá purchase token (IAP-03): AES-GCM 256, khoá base64 32 byte ở wrangler secret KHOA_QUYEN_LOI ---
+// XK2 (02/12/2026) - xoay khoá không gián đoạn: bản mã mới `v2.<kid>.<iv>.<bản mã>`, kid = 8 ký tự b64url đầu của
+// SHA-256(khoá) (không lộ khoá), AAD gắn kid. Giải mã nhận danh sách khoá [hiện tại, cũ...]; `v1` (chưa có kid) thử lần
+// lượt - GCM xác thực nên sai khoá chỉ trả lỗi, không ra rác. Cron mã hoá lại mọi bản mã chưa mang kid khoá hiện tại.
 
-const AAD = new TextEncoder().encode('la-ban/quyen-loi/v1');
+const AAD_V1 = new TextEncoder().encode('la-ban/quyen-loi/v1');
+const aadV2 = (kid: string): BufferSource => new TextEncoder().encode(`la-ban/quyen-loi/v2|${kid}`);
 
-async function nhapKhoa(khoaB64: string): Promise<CryptoKey> {
+function byteKhoa(khoaB64: string): Uint8Array<ArrayBuffer> {
   let tho: Uint8Array<ArrayBuffer>;
   try {
     tho = Uint8Array.from(atob(khoaB64.trim()), (k) => k.charCodeAt(0));
@@ -289,31 +293,77 @@ async function nhapKhoa(khoaB64: string): Promise<CryptoKey> {
     throw new Error('khoa-quyen-loi-sai-dang');
   }
   if (tho.length !== 32) throw new Error('khoa-quyen-loi-sai-do-dai');
-  return crypto.subtle.importKey('raw', tho, 'AES-GCM', false, ['encrypt', 'decrypt']);
+  return tho;
 }
 
-/** -> `v1.<iv b64url>.<bản mã b64url>`. */
+async function nhapKhoa(khoaB64: string): Promise<CryptoKey> {
+  return crypto.subtle.importKey('raw', byteKhoa(khoaB64), 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
+
+/** Mã khoá công khai được (8 ký tự b64url đầu của SHA-256 khoá) - để biết bản mã thuộc khoá nào. */
+export async function kidKhoaQl(khoaB64: string): Promise<string> {
+  const bam = new Uint8Array(await crypto.subtle.digest('SHA-256', byteKhoa(khoaB64)));
+  return b64urlTuByte(bam.slice(0, 6));
+}
+
+/** -> `v2.<kid>.<iv b64url>.<bản mã b64url>`. */
 export async function maHoaToken(khoaB64: string, token: string): Promise<string> {
   const khoa = await nhapKhoa(khoaB64);
+  const kid = await kidKhoaQl(khoaB64);
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ma = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: AAD }, khoa, new TextEncoder().encode(token));
-  return `v1.${b64urlTuByte(iv)}.${b64urlTuByte(ma)}`;
+  const ma = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aadV2(kid) }, khoa, new TextEncoder().encode(token));
+  return `v2.${kid}.${b64urlTuByte(iv)}.${b64urlTuByte(ma)}`;
 }
 
-/** Giải mã; sai khoá / sửa bản mã / sai định dạng -> null. */
-export async function giaiMaTokenQl(khoaB64: string, banMa: string): Promise<string | null> {
-  const [phienBan, ivB, maB] = banMa.split('.');
-  if (phienBan !== 'v1' || !ivB || !maB) return null;
-  const iv = byteTuB64url(ivB);
-  const ma = byteTuB64url(maB);
-  if (!iv || !ma || iv.length !== 12) return null;
+async function giaiMot(khoaB64: string, iv: Uint8Array<ArrayBuffer>, ma: Uint8Array<ArrayBuffer>, aad: BufferSource): Promise<string | null> {
   try {
     const khoa = await nhapKhoa(khoaB64);
-    const ro = await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: AAD }, khoa, ma);
+    const ro = await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: aad }, khoa, ma);
     return new TextDecoder().decode(ro);
   } catch {
     return null;
   }
+}
+
+/**
+ * Giải mã bằng một khoá hoặc danh sách khoá (phần tử đầu = khoá hiện tại, sau = khoá cũ chỉ để giải mã).
+ * Sai khoá / sửa bản mã / sai định dạng -> null.
+ */
+export async function giaiMaTokenQl(dsKhoa: string | readonly string[], banMa: string): Promise<string | null> {
+  const ds = (typeof dsKhoa === 'string' ? [dsKhoa] : dsKhoa).filter((k) => k.trim() !== '');
+  const phan = banMa.split('.');
+  if (phan[0] === 'v1' && phan.length === 3) {
+    const iv = byteTuB64url(phan[1] ?? '');
+    const ma = byteTuB64url(phan[2] ?? '');
+    if (!iv || !ma || iv.length !== 12) return null;
+    for (const k of ds) {
+      const ro = await giaiMot(k, iv, ma, AAD_V1);
+      if (ro !== null) return ro;
+    }
+    return null;
+  }
+  if (phan[0] === 'v2' && phan.length === 4) {
+    const [, kid = '', ivB = '', maB = ''] = phan;
+    const iv = byteTuB64url(ivB);
+    const ma = byteTuB64url(maB);
+    if (!kid || !iv || !ma || iv.length !== 12) return null;
+    for (const k of ds) {
+      let kidK: string;
+      try {
+        kidK = await kidKhoaQl(k);
+      } catch {
+        continue;
+      }
+      if (kidK === kid) return giaiMot(k, iv, ma, aadV2(kid));
+    }
+    return null;
+  }
+  return null;
+}
+
+/** true nếu bản mã đã thuộc khoá hiện tại (không cần mã hoá lại). */
+export async function thuocKhoaHienTai(khoaB64: string, banMa: string): Promise<boolean> {
+  return banMa.startsWith(`v2.${await kidKhoaQl(khoaB64)}.`);
 }
 
 /**

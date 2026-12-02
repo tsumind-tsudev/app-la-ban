@@ -9,7 +9,7 @@ import { dangKyKenh } from './kenh';
 import { dangKyKhienWeb } from './khien-web';
 import { dangKyKhieuNai } from './khieu-nai';
 import { dangKySuCoApp } from './su-co-app';
-import { dangKyMua, quetQuyenLoi } from './mua';
+import { dangKyMua, maHoaLaiQuyenLoi, quetQuyenLoi } from './mua';
 import type { Env, MoiTruongHono } from './moi-truong';
 import { bayQuet } from './mw/bay';
 import { chanTheoThucThi } from './mw/chan';
@@ -108,6 +108,7 @@ export default {
     if (laLuotHangNgay(su.scheduledTime)) {
       viec.push(['don-dep', () => donDep(env.DB as D1Database)]);
       viec.push(['quyen-loi', () => quetQuyenLoi(env)]);
+      viec.push(['quyen-loi-ma-hoa-lai', () => maHoaLaiQuyenLoi(env)]);
     }
     // 'thu:sao-luu' = kích tay khi diễn tập (`wrangler dev --remote --test-scheduled`, /__scheduled?cron=thu:sao-luu):
     // handler scheduled chỉ Cloudflare gọi được, cron thật không bao giờ có chuỗi này.
