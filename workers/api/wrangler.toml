@@ -29,7 +29,7 @@ SOC_NGUON = "https://compass-admin.tsudev.com"
 # S7c1 khiếu nại: hostname trang có widget Turnstile (bí mật: `wrangler secret put TURNSTILE_SECRET`).
 TURNSTILE_TEN_MIEN = "compass.tsudev.com"
 # M1a (Q55, SEC-IAP): chỉ bản do Play cài nhận quyền lợi; gói app Pro (Q56 - M2 đã thêm vào PI_GOI, KHÔNG bán trong app); audience JWT OIDC của
-# Pub/Sub push RTDN. Bí mật: `wrangler secret put KHOA_QUYEN_LOI` (base64 32 byte; xoay: KHOA_QUYEN_LOI_CU - docs/runbook/xoay-khoa.md); RTDN_EMAIL đặt khi tạo Pub/Sub (runbook).
+# Pub/Sub push RTDN. Bí mật: `wrangler secret put KHOA_QUYEN_LOI` (base64 32 byte); RTDN_EMAIL đặt khi tạo Pub/Sub (runbook).
 QL_YEU_CAU_PLAY = "1"
 PI_GOI_PRO = "com.tsudev.laban.pro"
 RTDN_AUD = "https://compass-api.tsudev.com/v1/play/rtdn"
