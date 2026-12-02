@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Ký gói cấu hình mức khiên web (SEC-WEB-SHIELD) bằng Ed25519. Khoá BÍ MẬT ở ~/.config/la-ban/cau-hinh/<kid>.pem (NGOÀI
-// repo, quyền 600); chỉ khoá công khai được chép vào web/shield/src/khoa.ts.
+// repo, quyền 600, PKCS#8 MÃ HOÁ - MH1, passphrase ở tools/khoa-rieng.mjs); chỉ khoá công khai được chép vào web/shield/src/khoa.ts.
 //
 //   node tools/cau-hinh/ky-cau-hinh.mjs khoa [--kid web-1]               sinh khoá (nếu chưa có), in khoá công khai
 //   node tools/cau-hinh/ky-cau-hinh.mjs ky --landing chat --admin chat [--ngay 90] [--kid web-1]   in gói đã ký
@@ -13,12 +13,13 @@
 //   node tools/cau-hinh/ky-cau-hinh.mjs dua-len-app --env staging|prod [như ky-app]      ký + ghi KV khoá app-cau-hinh
 // Pin = SPKI SHA-256 base64 của CA gốc; mặc định = mọi CA trong tools/cau-hinh/goc-tin-cay.json. Pin không có trong bộ
 // đóng gói của app thì PHẢI kèm --goc-them (PEM của CA đó) - app chỉ tin CA nó có PEM.
-import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, X509Certificate } from 'node:crypto';
+import { createHash, createPublicKey, generateKeyPairSync, sign, X509Certificate } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { maHoaPem, napKhoaMaHoa } from '../khoa-rieng.mjs';
 
 export const KHOA_KV = 'web-khien';
 export const KHOA_KV_APP = 'app-cau-hinh';
@@ -122,15 +123,18 @@ function thamSo(argv) {
   return o;
 }
 
+/** MH1: khoá riêng là PKCS#8 mã hoá, passphrase LA_BAN_KHOA_CAU_HINH_PASS (biến môi trường / ~/.config/tsumind/app-la-ban-khoa.env). */
+export const BIEN_PASS = 'LA_BAN_KHOA_CAU_HINH_PASS';
+
 function napKhoa(kid, taoNeuThieu) {
   const tep = join(THU_MUC_KHOA, `${kid}.pem`);
   if (!existsSync(tep)) {
     if (!taoNeuThieu) throw new Error(`chưa có khoá ${tep} - chạy lệnh khoa trước`);
     mkdirSync(THU_MUC_KHOA, { recursive: true, mode: 0o700 });
     const { privateKey } = generateKeyPairSync('ed25519');
-    writeFileSync(tep, privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
+    writeFileSync(tep, maHoaPem(privateKey.export({ type: 'pkcs8', format: 'pem' }), BIEN_PASS), { mode: 0o600 });
   }
-  return createPrivateKey(readFileSync(tep));
+  return napKhoaMaHoa(tep, BIEN_PASS);
 }
 
 function khoaCongKhai(khoaBiMat) {

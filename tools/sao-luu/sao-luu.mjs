@@ -8,7 +8,7 @@
 //   node tools/sao-luu/sao-luu.mjs kiem-nhat-ky --env staging|prod   tải mọi đoạn nhat-ky/ từ R2, tính lại chuỗi băm,
 //        so với trang-thai/dau-chuoi.json (thiếu / chèn / sửa đoạn -> báo số đoạn)
 import { execFileSync } from 'node:child_process';
-import { createPrivateKey } from 'node:crypto';
+import { napKhoaMaHoa } from '../khoa-rieng.mjs';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -49,8 +49,8 @@ function thamSo(ten) {
 }
 
 function khoaRieng() {
-  if (!existsSync(KHOA_RIENG)) throw new Error(`Thiếu khoá riêng ${KHOA_RIENG}`);
-  return new Uint8Array(createPrivateKey(readFileSync(KHOA_RIENG)).export({ type: 'pkcs8', format: 'der' }));
+  // MH1: PKCS#8 mã hoá, passphrase LA_BAN_KHOA_SAO_LUU_PASS (biến môi trường / ~/.config/tsumind/app-la-ban-khoa.env).
+  return new Uint8Array(napKhoaMaHoa(KHOA_RIENG, 'LA_BAN_KHOA_SAO_LUU_PASS').export({ type: 'pkcs8', format: 'der' }));
 }
 
 /** Giải mã tệp -> { tieuDe, ndjson, sql, dem } và kiểm băm + số dòng khớp tiêu đề. */

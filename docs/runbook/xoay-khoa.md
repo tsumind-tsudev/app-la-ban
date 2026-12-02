@@ -19,7 +19,7 @@ Nhận bí mật mới (phiếu SEC1): KHÔNG dán vào chat / tệp / lệnh `!
 | `TURNSTILE_SECRET` | secret | Turnstile -> Rotate secret -> secret mới | bỏ qua Turnstile ở form khiếu nại |
 | `PLAY_INTEGRITY_SA_JSON` | secret | Cloud Console: tạo key mới cho service account -> secret -> xoá key cũ | giải mã phán quyết Play Integrity |
 | Sao lưu `KHOA_SAO_LUU` (RSA-OAEP) | công khai trong `wrangler.toml`, riêng ở `~/.config/la-ban/sao-luu/` | sinh cặp mới, đổi biến công khai, deploy; GIỮ khoá riêng cũ tới khi bản cũ hết hạn (90 ngày) - tiêu đề tệp có `kid` | lộ khoá riêng = đọc được bản sao lưu: xoay ngay, xoá các bản cũ khi hết khoá R2 |
-| Khoá upload Android | `~/.config/la-ban/android/` | Play Console -> yêu cầu đặt lại khoá upload (Play App Signing giữ khoá ký ứng dụng) | phát hành bản giả lên Play (cần cả tài khoản Play) |
+| Khoá upload Android | `~/.config/la-ban/android/upload.jks` + `key.properties` (chỉ `storeFile`, `keyAlias`); mật khẩu ở `~/.config/tsumind/app-la-ban-android.env` (`LA_BAN_STORE_PASSWORD`, `LA_BAN_KEY_PASSWORD`, 600 - MH1) | Play Console -> yêu cầu đặt lại khoá upload (Play App Signing giữ khoá ký ứng dụng) | phát hành bản giả lên Play (cần cả tài khoản Play) |
 | `cf.env` (token Cloudflare của agent) | máy dev | dashboard -> Roll token | toàn quyền hạ tầng trong phạm vi token |
 
 ## Gỡ chặn
@@ -28,3 +28,11 @@ Nhận bí mật mới (phiếu SEC1): KHÔNG dán vào chat / tệp / lệnh `!
 - Chặn nhầm hàng loạt do rule: SOC -> Luật -> đưa rule về shadow / khôi phục phiên bản trước (four-eyes), rồi thu hồi các
   enforcement rule đã tạo (lọc theo rule ở Can thiệp). Sau đó theo `ung-pho-su-co.md` bước 5.
 - Thiết bị duyệt của Google Play: allow-list ASN có hạn ở SOC -> Danh sách cho phép (R2, không bao giờ tự động chặn).
+
+## Khoá riêng cục bộ mã hoá lúc lưu trữ (MH1, 02/12/2026)
+
+Khoá ký cấu hình (`~/.config/la-ban/cau-hinh/app-1.pem`, `web-1.pem`) và khoá riêng khôi phục sao lưu (`~/.config/la-ban/sao-luu/khoa-rieng.pem`)
+là PKCS#8 **mã hoá** (AES-256-CBC, PBKDF2-HMAC-SHA256 200000 vòng). Passphrase ở `~/.config/tsumind/app-la-ban-khoa.env` (600):
+`LA_BAN_KHOA_CAU_HINH_PASS`, `LA_BAN_KHOA_SAO_LUU_PASS` - hoặc biến môi trường cùng tên. `tools/khoa-rieng.mjs` từ chối khoá bản rõ,
+tệp quyền mở, hoặc nằm trên `/mnt/*`. Sao lưu: tệp khoá và passphrase ở HAI nơi (passphrase vào trình quản lý mật khẩu).
+

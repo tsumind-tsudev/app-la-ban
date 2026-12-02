@@ -57,9 +57,12 @@ build armv7 android-arm
 
 # Chứng chỉ mong đợi = chứng chỉ khoá upload.
 STORE=$(grep '^storeFile=' "$KEY_PROPS" | cut -d= -f2-)
-PASS=$(grep '^storePassword=' "$KEY_PROPS" | cut -d= -f2-)
+# MH1: mật khẩu ở tệp KEY=VALUE khác thư mục keystore (~/.config/tsumind/app-la-ban-android.env), không qua argv.
+ANDROID_ENV="${LA_BAN_ANDROID_ENV:-$HOME/.config/tsumind/app-la-ban-android.env}"
+if [ -z "${LA_BAN_STORE_PASSWORD:-}" ] && [ -f "$ANDROID_ENV" ]; then set -a; . "$ANDROID_ENV"; set +a; fi
+[ -n "${LA_BAN_STORE_PASSWORD:-}" ] || { echo "Thiếu LA_BAN_STORE_PASSWORD ($ANDROID_ENV)" >&2; exit 1; }
 ALIAS=$(grep '^keyAlias=' "$KEY_PROPS" | cut -d= -f2-)
-CERT=$("$JAVA_HOME/bin/keytool" -exportcert -keystore "$STORE" -alias "$ALIAS" -storepass "$PASS" | sha256sum | cut -d' ' -f1)
+CERT=$("$JAVA_HOME/bin/keytool" -exportcert -keystore "$STORE" -alias "$ALIAS" -storepass:env LA_BAN_STORE_PASSWORD | sha256sum | cut -d' ' -f1)
 for f in "$RA"/*.apk; do
   "$BT/apksigner" verify --min-sdk-version 26 "$f"
   CO=$("$BT/apksigner" verify --print-certs "$f" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)

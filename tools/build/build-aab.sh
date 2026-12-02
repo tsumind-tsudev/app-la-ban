@@ -43,9 +43,12 @@ AAB="$RA/${TEN_TEP}_${TEN}_android.aab"
 
 # Chứng chỉ ký AAB = chứng chỉ khoá upload.
 STORE=$(grep '^storeFile=' "$KEY_PROPS" | cut -d= -f2-)
-PASS=$(grep '^storePassword=' "$KEY_PROPS" | cut -d= -f2-)
+# MH1: mật khẩu ở tệp KEY=VALUE khác thư mục keystore (~/.config/tsumind/app-la-ban-android.env), không qua argv.
+ANDROID_ENV="${LA_BAN_ANDROID_ENV:-$HOME/.config/tsumind/app-la-ban-android.env}"
+if [ -z "${LA_BAN_STORE_PASSWORD:-}" ] && [ -f "$ANDROID_ENV" ]; then set -a; . "$ANDROID_ENV"; set +a; fi
+[ -n "${LA_BAN_STORE_PASSWORD:-}" ] || { echo "Thiếu LA_BAN_STORE_PASSWORD ($ANDROID_ENV)" >&2; exit 1; }
 ALIAS=$(grep '^keyAlias=' "$KEY_PROPS" | cut -d= -f2-)
-CERT=$(keytool -exportcert -keystore "$STORE" -alias "$ALIAS" -storepass "$PASS" | sha256sum | cut -d' ' -f1)
+CERT=$(keytool -exportcert -keystore "$STORE" -alias "$ALIAS" -storepass:env LA_BAN_STORE_PASSWORD | sha256sum | cut -d' ' -f1)
 jarsigner -verify "$AAB" >/dev/null || { echo "AAB chưa ký / chữ ký hỏng" >&2; exit 1; }
 CO=$(keytool -printcert -jarfile "$AAB" | sed -n 's/.*SHA256: //p' | head -1 | tr -d ':' | tr 'A-F' 'a-f')
 [ "$CO" = "$CERT" ] || { echo "Chứng chỉ AAB ($CO) khác khoá upload ($CERT)" >&2; exit 1; }
