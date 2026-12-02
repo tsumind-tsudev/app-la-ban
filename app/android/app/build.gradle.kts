@@ -74,15 +74,22 @@ android {
 
     // Khoá upload (QUYET_DINH Q34) nằm NGOÀI repo: LA_BAN_KEY_PROPERTIES hoặc ~/.config/la-ban/android/key.properties.
     // Không có tệp (máy khác / CI) -> bản release ký debug, chỉ dùng thử cục bộ; script phát hành bắt buộc có khoá.
-    val tepKhoa = file(System.getenv("LA_BAN_KEY_PROPERTIES") ?: "${System.getProperty("user.home")}/.config/la-ban/android/key.properties")
+    // MH1 (02/12/2026): mật khẩu KHÔNG nằm cạnh keystore - biến môi trường LA_BAN_STORE_PASSWORD / LA_BAN_KEY_PASSWORD hoặc
+    // tệp KEY=VALUE LA_BAN_ANDROID_ENV (mặc định ~/.config/tsumind/app-la-ban-android.env, 600). key.properties chỉ còn storeFile + keyAlias.
+    val nha = System.getProperty("user.home")
+    val tepKhoa = file(System.getenv("LA_BAN_KEY_PROPERTIES") ?: "$nha/.config/la-ban/android/key.properties")
     val khoa = Properties().apply { if (tepKhoa.isFile) tepKhoa.inputStream().use { load(it) } }
+    val tepMatKhau = file(System.getenv("LA_BAN_ANDROID_ENV") ?: "$nha/.config/tsumind/app-la-ban-android.env")
+    val matKhau = Properties().apply { if (tepMatKhau.isFile) tepMatKhau.inputStream().use { load(it) } }
+    fun docMatKhau(bien: String, cu: String): String? =
+        System.getenv(bien) ?: matKhau.getProperty(bien)?.trim()?.removeSurrounding("'") ?: khoa.getProperty(cu)
     signingConfigs {
         if (khoa.getProperty("storeFile") != null) {
             create("upload") {
                 storeFile = file(khoa.getProperty("storeFile"))
-                storePassword = khoa.getProperty("storePassword")
+                storePassword = docMatKhau("LA_BAN_STORE_PASSWORD", "storePassword")
                 keyAlias = khoa.getProperty("keyAlias")
-                keyPassword = khoa.getProperty("keyPassword")
+                keyPassword = docMatKhau("LA_BAN_KEY_PASSWORD", "keyPassword")
             }
         }
     }
