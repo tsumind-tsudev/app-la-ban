@@ -11,12 +11,12 @@
     "deploy": "wrangler deploy --env= --var BAN_BUILD:$(git rev-parse --short HEAD)"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261028.1",
+    "@cloudflare/workers-types": "^5.20261207.1",
     "esbuild": "0.28.2",
-    "miniflare": "5.20261023.1-beta",
+    "miniflare": "5.20261207.0",
     "typescript": "~6.0.0",
-    "vitest": "^5.0.5",
-    "wrangler": "^4.154.0"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.172.0"
   },
   "dependencies": {
     "hono": "^4.13.19",
